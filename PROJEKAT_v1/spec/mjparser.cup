@@ -1,0 +1,320 @@
+package rs.ac.bg.etf.pp1;
+
+import java_cup.runtime.*;
+import org.apache.log4j.*;
+import rs.ac.bg.etf.pp1.ast.*;
+
+parser code {:
+
+	boolean errorDetected;
+	
+	Logger log = Logger.getLogger(getClass());
+   
+   
+    // slede redefinisani metodi za prijavu gresaka radi izmene teksta poruke
+     
+    public void report_fatal_error(String message, Object info) throws java.lang.Exception {
+      done_parsing();
+      report_error(message, info);
+    }
+  
+    public void syntax_error(Symbol cur_token) {
+        report_error("\nSintaksna greska", cur_token);
+    }
+  
+    public void unrecovered_syntax_error(Symbol cur_token) throws java.lang.Exception {
+        report_fatal_error("Fatalna greska, parsiranje se ne moze nastaviti", cur_token);
+    }
+
+    public void report_error(String message, Object info) {
+    	errorDetected = true;
+    	StringBuilder msg = new StringBuilder(message); 
+    	if (info instanceof Symbol)
+            msg.append (" na liniji ").append(((Symbol)info).left);
+        log.error(msg.toString());
+    }
+
+:}
+
+init with {:
+	errorDetected = false;
+:}
+
+
+scan with {:
+	Symbol s = this.getScanner().next_token();
+	if (s != null && s.value != null) 
+		log.info(s.toString() + " " + s.value.toString());
+	return s;
+:}
+
+terminal PROG, LBRACE, RBRACE, LBRACK, RBRACK, COMMA, SEMI, EQUALS, CONST, LPAREN;
+terminal RPAREN, VOID, RETURN, PRINT, READ, INC, DEC, QUESTION, COLON, MINUS, NEW;
+terminal MUL, DIV, MOD, EQUAL, NOTEQUALS, GREATER, GTE, LESS, LEQ, PLUS, DOT, LENGTH, ENUM;
+terminal String IDENT;
+terminal Integer NUMBER, BOOL;
+terminal Character CHAR;
+
+nonterminal Program, ConstVarDeclList, MethodDeclList, ConstDeclList, VarDeclList;
+nonterminal ConDecl, ConDeclAdditional, Constant, VarDecl, VarDeclAdditional;
+nonterminal ProgName, MethodDecl, VarDeclListAdditional, StatementList, Statement;
+nonterminal SingleStatement, Statements;
+nonterminal Assignop, ActPars, ActParList, ActParMore, ActPar, Addop;
+nonterminal Relop, Mulop, Else, Then;
+nonterminal Unary, EnumDecl, EnumList;
+nonterminal EnumName, EnumPart, FormParList, FormParMore, FormPar;
+nonterminal rs.etf.pp1.symboltable.concepts.Struct Factor, AddopTermList, FactorSub;
+nonterminal rs.etf.pp1.symboltable.concepts.Struct MulopFactorList, Term, Expr, CondFact, Type;
+nonterminal rs.etf.pp1.symboltable.concepts.Obj DesignatorStatement, Designator, DesArrayName, MethRetName, IdOrLen;
+
+/*Program =  "program" ident {ConstDecl | EnumDecl| VarDecl } "{" {MethodDecl} "}".*/
+
+Program ::= (Program) PROG ProgName ConstVarDeclList LBRACE MethodDeclList RBRACE;
+ProgName ::= (ProgName) IDENT;
+
+/*ConstDecl = "const" Type ident"="(numConst | charConst | boolConst) {, ident "=" (numConst | charConst | boolConst)} ";". */
+ConstVarDeclList ::= (ConstVarDeclList_const) ConstDeclList ConstVarDeclList
+					|
+					(ConstVarDeclList_enum) EnumDecl ConstVarDeclList
+					|
+					(ConstVarDeclList_var) VarDeclList ConstVarDeclList
+					|
+					(ConstVarDeclList_e) 
+					;
+					
+EnumDecl ::=	(EnumDecl) ENUM EnumName LBRACE EnumList RBRACE
+				;
+
+EnumName ::=	(EnumName) IDENT
+				;
+
+EnumList ::=	(EnumList_comma) EnumList COMMA EnumPart
+				|
+				(EnumList_single) EnumPart
+				;
+
+EnumPart ::=	(EnumPart_explicit) IDENT EQUAL NUMBER
+				|
+				(EnumPart_implicit) IDENT
+				;
+/*EnumDecl ::= (EnumDecl)
+			 ENUM EnumName LBRACE EnumConst EnumConstMore RBRACE
+			 ;
+EnumName ::= (EnumName) IDENT;
+
+EnumConst ::= (EnumConst)
+			  IDENT EnumAssignOpt
+			  ;
+
+EnumConstMore ::= (EnumConstMore_comma)
+				  COMMA EnumConst EnumConstMore
+				  |
+				  (EnumConstMore_e) 
+				  ;
+
+EnumAssignOpt ::= (EnumAssignOpt_assign)
+				  EQUAL NUMBER
+				  |
+				  (EnumAssignOpt_e) 
+				  ;
+				  */
+ConstDeclList ::= (ConstDeclList) CONST Type ConDecl ConDeclAdditional SEMI;
+ConDecl ::= (ConDecl) IDENT EQUAL Constant;
+ConDeclAdditional ::= (ConDeclAdditional_comma) COMMA ConDecl ConDeclAdditional
+					|
+					(ConDeclAdditional_e) 
+					;
+Type ::= (Type) IDENT;
+Constant ::=(Constant_n) NUMBER| 
+			(Constant_c) CHAR |
+			(Constant_b) BOOL;
+
+/*VarDecl = Type ident ["[" "]"] {"," ident ["[" "]"]} ";". */
+VarDeclList ::= (VarDeclList_dec) Type VarDecl VarDeclAdditional SEMI
+				|
+				(VarDeclList_err) error:e
+				{: parser.report_error("Oporavak od greske u VarDecl. Linija: " + eleft, null); :}
+				;
+VarDecl ::= (VarDecl_var) IDENT |
+			(VarDecl_arr) IDENT LBRACK RBRACK;
+VarDeclAdditional ::= (VarDeclAdditional_comma) COMMA VarDecl VarDeclAdditional |
+						(VarDeclAdditional_e) ;
+/*MethodDecl =   (Type | "void") ident "(" [FormPars] ")" {VarDecl} "{" {Statement} "}". */
+MethodDeclList ::= 	(MethodDeclList_rec) MethodDeclList  MethodDecl
+					|
+					(MethodDeclList_e)
+					;
+
+MethodDecl ::= (MethodDecl) MethRetName LPAREN FormParList RPAREN VarDeclListAdditional LBRACE StatementList RBRACE;
+
+MethRetName ::= 	(MethRetName_type) Type IDENT
+					|
+					(MethRetName_void) VOID IDENT
+					;
+					
+FormParList ::= 	(FormParList_rec) FormPar FormParMore
+					|
+					(FormParList_e)
+					;
+
+FormParMore ::= (FormParMore_comma) COMMA FormPar FormParMore
+				|
+				(FormParMore_e) 
+				;
+				
+FormPar ::= (FormPar_var) Type IDENT  
+			|
+			(FormPar_array) Type IDENT LBRACK RBRACK
+			; 
+
+					
+VarDeclListAdditional ::= (VarDeclListAdditional_list) VarDeclListAdditional VarDeclList
+					|
+					(VarDeclListAdditional_e) 
+					;
+StatementList ::= (StatementList_list) StatementList Statement
+				   	|										   
+				  	(StatementList_e) 
+				   	;
+Statement ::= (Statement_ss) SingleStatement
+			  |
+			  (Statement_s) Statements
+			  ;
+Statements ::= (Statements) LBRACE StatementList RBRACE;
+SingleStatement ::= (SingleStatement_des) DesignatorStatement SEMI
+					|
+			  		(SingleStatement_rd) READ LPAREN Designator RPAREN SEMI
+			  		|
+					(SingleStatement_ret1) RETURN SEMI
+			  		|
+			  		(SingleStatement_ret2) RETURN Expr SEMI
+			  		|
+			  		(SingleStatement_pr1) PRINT LPAREN Expr RPAREN SEMI
+			  		|
+			  		(SingleStatement_pr2) PRINT LPAREN Expr COMMA NUMBER RPAREN SEMI
+			  		;
+
+/*DesignatorStatement = Designator (Assignop Expr | "(" [ActPars] ")" | "++" | "‐‐")*/
+DesignatorStatement ::= (DesignatorStatement_equals) Designator Assignop Expr
+						|
+						(DesignatorStatement_ap) Designator LPAREN ActParList RPAREN
+						|
+						(DesignatorStatement_err) error:e
+						{: parser.report_error("Oporavak od greske u DesignatorStatement. Linija: " + eleft, null); :}
+						|
+						(DesignatorStatement_inc) Designator INC
+						|
+						(DesignatorStatement_dec) Designator DEC
+						;
+ActParList ::= 		(ActParList_pars) ActPar ActParMore
+					|
+					(ActParList_e)
+					;
+ActParMore ::= 	(ActParMore_comma) COMMA ActPar ActParMore
+				|
+				(ActParMore_e) 
+				;
+ActPar ::= 	(ActPar) Expr;
+/*Expr =  ["-"] Term {Addop Term}  |  CondFact "?" Expr ":" Expr.*/
+Expr ::= (Expr_addop)  AddopTermList 
+		|
+		(Expr_cond) CondFact QUESTION Then COLON Else;
+Then ::= (Then) Expr;
+Else ::= (Else) Expr;
+CondFact ::= (CondFact_exp) AddopTermList |
+				(CondFact_relop) AddopTermList Relop AddopTermList;
+		 
+AddopTermList ::= 	(AddopTermList_add) AddopTermList Addop Term
+					|
+					(AddopTermList_term) Term
+					;		
+/*Term =  Factor {Mulop Factor}. */				
+Term ::= (Term) MulopFactorList;
+
+
+MulopFactorList ::= (MulopFactorList_mul) MulopFactorList Mulop Factor
+					|
+					(MulopFactorList_fact) Factor
+					;
+			
+Factor ::= (Factor) Unary FactorSub;
+
+Unary ::= 	(Unary_m) MINUS
+			|
+			(Unary_e)
+			;
+/*Factor := numConst | charConst | "(" Expr ")" | boolConst | Designator |"new" Type "[" Expr "]". */
+FactorSub ::= 	(FactorSub_var) Designator
+				|		   
+		   		(FactorSub_new_arr) NEW Type LBRACK Expr RBRACK
+				|
+				(FactorSub_meth) Designator LPAREN ActParList RPAREN
+				|
+		   		(FactorSub_expr) LPAREN Expr RPAREN
+		   		|
+		   		(FactorSub_n) NUMBER
+		   		|
+		   		(FactorSub_c) CHAR
+		   		|
+		   		(FactorSub_b) BOOL
+		   		;
+		   		
+		   		
+/*Designator := ident [ "." ( ident | "length") | "[" Expr "]"].*/
+Designator ::= 	(Designator_var) IDENT
+				|
+				(Designator_dot) Designator DOT IdOrLen
+				|
+				(Designator_elem) DesArrayName LBRACK Expr RBRACK
+				;
+				
+DesArrayName ::= (DesArrayName) IDENT;
+				
+
+						
+IdOrLen ::= (IdOrLen_id) IDENT | (IdOrLen_len) LENGTH;
+
+Assignop ::= (Assignop) EQUAL;
+
+Addop ::= (Addop_plus) PLUS
+		  |
+		  (Addop_minus) MINUS
+		  ;
+
+Mulop ::= (Mulop_mul) MUL
+		  |		  
+		  (Mulop_div) DIV
+		  |
+		  (Mulop_rem) MOD
+		  ;
+		  	  
+Relop::=	(Relop_eq) EQUALS
+			|
+			(Relop_lt) LESS
+			|
+			(Relop_gt) GREATER
+			|
+			(Relop_ge) GTE
+			|
+			(Relop_le) LEQ
+			|
+			(Relop_ne) NOTEQUALS
+			;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
